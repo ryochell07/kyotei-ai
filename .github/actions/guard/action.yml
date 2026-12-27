@@ -1,0 +1,12 @@
+name: guard
+description: 無料枠を超えないためのガード。公開リポジトリ以外では実行を止める
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        vis="$(gh repo view "$GITHUB_REPOSITORY" --json visibility -q .visibility)"
+        if [ "$vis" != "PUBLIC" ]; then
+          echo "::error::公開リポジトリ以外では Actions の利用時間が有料枠に届く可能性があるため停止しました (docs/OPERATIONS.md)"
+          exit 1
+        fi

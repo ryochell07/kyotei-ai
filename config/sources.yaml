@@ -1,0 +1,24 @@
+# 取得元の設定。公式サイト (www.boatrace.jp) は 2026-12-27 に自動取得を HTTP 403 で拒否したため、使わない。
+# 無料で使え、規約と robots.txt に反しないものだけを使う (docs/DATA_SOURCES.md)
+sources:
+  openapi:                       # Boatrace Open API (GitHub Pages で配信される非公式 JSON)
+    enabled: true
+    min_interval_sec: 1.0
+    current: "https://boatraceopenapi.github.io/api/v1/{y}/{ymd}.json"        # 前年1月1日以降
+    archive: "https://boatraceopenapi.github.io/api-archive/v1/{y}/{ymd}.json" # 先月末までの直近7年
+    zip: "https://github.com/boatraceopenapi/api-archive/releases/download/v1-{y}/v1-{y}.zip"
+  github_api:                    # 同じ JSON を GitHub API で読む。Pages の配信には最大10分のキャッシュがあるため、当日はこちらを使う
+    enabled: true
+    api: true
+    min_interval_sec: 1.0
+    head: "https://api.github.com/repos/boatraceopenapi/api/commits?per_page=1"
+    file: "https://api.github.com/repos/boatraceopenapi/api/contents/docs/v1/{y}/{ymd}.json?ref={ref}"
+  official_files:                # 公式の「番組表ダウンロード」「競走成績ダウンロード」。openapi が使えないときの予備
+    enabled: true
+    min_interval_sec: 3.0
+    program: "https://www1.mbrace.or.jp/od2/B/{ym}/b{ymd6}.lzh"
+    result: "https://www1.mbrace.or.jp/od2/K/{ym}/k{ymd6}.lzh"
+raceday:
+  poll_sec: 120                  # 当日の更新を確認する間隔 (配信側の更新は約10分ごと)
+  save_every_min: 30             # 台帳を保存する間隔
+  close_margin_min: 1            # 締切まで1分を切ったレースは予測しない

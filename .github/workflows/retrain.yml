@@ -1,0 +1,29 @@
+name: retrain
+# 毎月の再学習。直近3週間で、使用中のモデルより悪ければ採用しない。
+on:
+  schedule:
+    - cron: "37 17 1 * *"      # 毎月2日 02:37 JST
+  workflow_dispatch:
+    inputs:
+      rollback: {description: "再学習せず、1つ前のモデルに戻す", type: boolean, default: false}
+permissions:
+  contents: write
+concurrency: {group: kyotei-retrain, cancel-in-progress: false}
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: ./.github/actions/guard
+      - uses: ./.github/actions/setup
+      - name: 再学習
+        env:
+          KYOTEI_STATE_KEY: ${{ secrets.KYOTEI_STATE_KEY }}
+          ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          .venv/bin/kyotei state pull --only models hist
+          if [ "$ROLLBACK" = "true" ]; then .venv/bin/kyotei rollback; else .venv/bin/kyotei train; fi
+          .venv/bin/kyotei state push --only models
