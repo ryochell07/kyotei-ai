@@ -67,7 +67,7 @@ def names(columns: list[str], n_prev: int) -> list[str]:
 
 
 def softmax(score: np.ndarray, live: np.ndarray) -> np.ndarray:
-    z = np.where(live, score, -np.inf)
+    z = np.where(live, score.astype(float), -np.inf)
     top = z.max(axis=1, keepdims=True)
     e = np.exp(z - np.where(np.isfinite(top), top, 0.0))
     return e / np.maximum(e.sum(axis=1, keepdims=True), 1e-300)
