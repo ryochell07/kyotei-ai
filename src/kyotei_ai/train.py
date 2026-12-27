@@ -13,7 +13,7 @@ import numpy as np
 
 from . import config, evaluate, features, gbm, history, value
 from .db import now, now_jst, shift
-from .gbm import Labels, Model, StageModel, race_dates, take, train_stage, usable
+from .gbm import Labels, Model, StageModel, race_dates, ready, take, train_stage, usable
 
 log = logging.getLogger(__name__)
 TRAIN_START = "2021-01-01"        # 2020年は過去成績とレーティングの助走にだけ使う
@@ -31,27 +31,21 @@ def fit(keys, feats, pays, end: str, seeds: int = 2, start: str = TRAIN_START, p
     oos_k, oos_x = take(keys, feats, (d > oos_from) & (d <= end))
     for stage in STAGES:
         a = train_stage(*take(keys, feats, (d >= start) & (d <= oos_from)), stage, seeds=1, params=params)
-        ok = usable(oos_k, oos_x, stage)
-        k, x = take(oos_k, oos_x, ok)
-        lab = Labels.of(k)
-        p = a.probs(x, lab.alive)
+        k, x = take(oos_k, oos_x, ready(oos_x, stage))
+        p = predict_all(a, k, x, stage)
         values[stage] = value.ValueModel.fit(p, k, x, pays, stage)
         rounds = [max(1, round(n * REFIT_SCALE)) for n in a.metrics["rounds"]]      # データが増える分だけ木を増やす
         m = train_stage(*take(keys, feats, (d >= start) & (d <= end)), stage, seeds=seeds, params=params, rounds=rounds)
-        m.metrics["oos"] = evaluate.accuracy(p, lab)
+        m.metrics["oos"] = evaluate.accuracy(p, Labels.of(k))
         models[stage], info[stage] = m, m.metrics
         log.info("%s: 学習 %d レース、木 %s", stage, m.metrics["n_train"], rounds)
     model = Model(now().strftime("m%Y%m%d%H%M%S"), models["base"], models["late"], start, end)
     return model, values
 
 
-def predict_all(model: Model | StageModel, values, keys, feats, stage: str):
-    """評価用: 期間内の全レースの確率と、当たったときの平均払戻。"""
-    m = model.stage(stage) if isinstance(model, Model) else model
-    ok = usable(keys, feats, stage)
-    k, x = take(keys, feats, ok)
-    p = m.probs(x, Labels.of(k).alive)
-    return k, x, p, {b: values[stage].expected_payout(p, x, b) for b in value.VALUE_BETS} if values else None
+def predict_all(m: StageModel, keys, feats, stage: str) -> np.ndarray:
+    """過去のレースを、その時点で分かることだけで予測する。欠場は、展示のときに分かるので late だけに反映する。"""
+    return m.probs(feats, Labels.of(keys).alive if stage == "late" else None)
 
 
 def save(model: Model, values) -> None:
@@ -102,8 +96,9 @@ def backtest(keys, feats, pays, cut: str, end: str, seeds: int = 2, params=None)
     k, x = take(keys, feats, (d > cut) & (d <= end))
     out = {"created_at": now_jst(), "train_end": cut, "stages": {}}
     for stage in STAGES:
-        kk, _, p, e = predict_all(model, values, k, x, stage)
-        out["stages"][stage] = evaluate.report(p, kk, pays, e)
+        kk, xx = take(k, x, ready(x, stage))
+        p = predict_all(model.stage(stage), kk, xx, stage)
+        out["stages"][stage] = evaluate.report(p, kk, pays, {b: values[stage].expected_payout(p, xx, b) for b in value.VALUE_BETS})
     return out
 
 
@@ -112,9 +107,9 @@ def compare(champion: Model, candidate: Model, keys, feats) -> dict:
     for stage in STAGES:
         ok = usable(keys, feats, stage)
         k, x = take(keys, feats, ok)
-        lab = Labels.of(k)
-        rows = np.arange(len(lab.y))
-        ll = [-np.log(np.maximum(m.stage(stage).probs(x, lab.alive)[rows, lab.y], 1e-12)) for m in (champion, candidate)]
+        y = Labels.of(k).y
+        rows = np.arange(len(y))
+        ll = [-np.log(np.maximum(predict_all(m.stage(stage), k, x, stage)[rows, y], 1e-12)) for m in (champion, candidate)]
         out[stage] = {"n_races": len(rows), "old": float(ll[0].mean()), "new": float(ll[1].mean()), "diff": float((ll[1] - ll[0]).mean())}
     return out
 

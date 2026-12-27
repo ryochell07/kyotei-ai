@@ -185,12 +185,14 @@ def take(keys: pd.DataFrame, feats: pd.DataFrame, mask: np.ndarray) -> tuple[pd.
     return keys[m].reset_index(drop=True), feats[m].reset_index(drop=True)
 
 
+def ready(feats: pd.DataFrame, stage: str) -> np.ndarray:
+    """その段階の予測を出せるレース。late は展示タイムがそろっているもの。結果は見ない。"""
+    return np.isfinite(six(feats["ex_time"].to_numpy())).sum(axis=1) >= MIN_SHOWN if stage == "late" else np.ones(len(feats) // 6, bool)
+
+
 def usable(keys: pd.DataFrame, feats: pd.DataFrame, stage: str) -> np.ndarray:
-    """学習と評価に使えるレース。3着まで確定し、late では展示タイムがそろっているもの。"""
-    ok = Labels.of(keys).y >= 0
-    if stage == "late":
-        ok = ok & (np.isfinite(six(feats["ex_time"].to_numpy())).sum(axis=1) >= MIN_SHOWN)
-    return ok
+    """学習に使えるレース。予測を出せて、3着まで確定しているもの。"""
+    return ready(feats, stage) & (Labels.of(keys).y >= 0)
 
 
 def train_stage(keys: pd.DataFrame, feats: pd.DataFrame, stage: str, valid_days: int = 90, seeds: int = 1, params: dict | None = None,
