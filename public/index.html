@@ -203,7 +203,7 @@ const done=r=>!!(r.res&&r.res.place.includes(1));
 const settle=(r,x)=>!done(r)||!(r.res.pay[x[0]]||[]).length||refunded(r,x[1])?null:paid(r,x[0],x[1]); // null=未確定か返金、0=ハズレ、それ以外は100円あたりの払戻
 const RANK={hot:['🔥 激アツ','いちばんの狙い目'],gem:['💎 お宝','当たればデカい'],solid:['🎯 鉄板','いちばん当てやすい'],maybe:['👀 激アツ候補','締切前にもう一度チェック'],wait:['⏳ 判定待ち','締切が近づくと決まる'],skip:['✋ 見送り','買わないのが正解']},ORDER=['hot','gem','solid','maybe','wait','skip'];
 const mark=(r,d)=>{const k=r.p.pick.rank;return k!=='skip'||r.p.stage==='late'||closed(r,d)?k:r.p.ev.some(e=>e[0]==='wide'&&e[4]>=1.1)?'maybe':'wait'};
-const HOW={wide:'2艇とも3着以内ならOK',exacta:'1着→2着、この順番でピタリ',quinella:'この2艇が1着と2着ならOK（順番は自由）',trio:'この3艇が3着以内ならOK（順番は自由）',trifecta:'1着→2着→3着、この順番でピタリ'};
+const HOW={wide:'2艇とも3着以内ならOK',exacta:'1着→2着の順番どおりならOK',quinella:'この2艇が1着と2着ならOK（順番は自由）',trio:'この3艇が3着以内ならOK（順番は自由）',trifecta:'1〜3着が順番どおりならOK'};
 const chance=p=>p>=.95?'ほぼ毎回':p>=.15?`10回に${Math.round(p*10)}回`:`${Math.round(1/p)}回に1回`;
 const back=v=>'約'+(Math.round(v*10)*10).toLocaleString()+'円';
 const badge=k=>`<span class="bdg ${k==='maybe'?'wait':k}">${RANK[k][0]}</span>`;
@@ -245,9 +245,9 @@ function scoreCard(d){const {g,hits}=score(d),name={hot:'🔥 激アツ',gem:'�
   <div class="score">${Object.entries(name).map(([k,l])=>{const s=g[k];return `<div class="tile"><div class="l">${l}</div>${s?`<div class="v ${s.y>=0?'plus':'minus'}">${s.y>=0?'+':'−'}${Math.abs(s.y).toLocaleString()}円</div><div class="l">${s.n}戦${s.w}勝</div>`:'<div class="v">-</div><div class="l">まだなし</div>'}</div>`}).join('')}</div><p class="meta">全部100円ずつ買っていた場合。負けも全部入れています。</p>`}
 function hero(r,d,ttl){const k=mark(r,d),m=r.p.pick.main,x=pastLine(k);
   return `<div class="hero"><div><p class="ttl gold">${ttl}</p>${badge(k)}<p class="where">${esc(label(r))}</p>${count(r,d)}
-  <span class="bt">${BET[m[0]]}</span><span class="big">${combo(m[0],m[1])}</span>
+  <span class="bt">${k==='wait'||k==='maybe'?'今のところ ':''}${BET[m[0]]}</span><span class="big">${combo(m[0],m[1])}</span>
   <p class="pay">100円が <b class="gold">${back(m[3])}</b></p><div class="how">${chance(m[2])}当たる<br><span>${HOW[m[0]]}</span></div>
-  <div class="stop">オッズが <b class="plus">${odds(Math.ceil(10/m[2])/10)}倍以上なら買い！</b><br><span class="meta">それより低ければ見送り</span></div>${x?`<p class="meta">${x}</p>`:''}
+  <div class="stop">${k==='skip'?'買わないのが正解！<br><span class="meta">上は、どうしても買う場合の1点です</span>':k==='wait'||k==='maybe'?'まだ買うな！<br><span class="meta">締切の約2〜13分前に最終予想が出ます</span>':`オッズが <b class="plus">${odds(Math.ceil(10/m[2])/10)}倍以上なら買い！</b><br><span class="meta">それより低ければ見送り</span>`}</div>${x?`<p class="meta">${x}</p>`:''}
   ${S.race?'':`<button class="btn sub" data-race="${esc(r.id)}">このレースをくわしく見る</button>`}</div></div>`}
 function home(){const d=DAYS[INDEX[0]],up=d.races.filter(r=>r.p&&!closed(r,d)).sort(byTime),of=k=>up.filter(r=>mark(r,d)===k);
   const old=d.date!==ymd()?`<div class="notice">今日の予想は準備中です。いま見えているのは${md(d.date)}の内容です。</div>`:'';
@@ -271,7 +271,7 @@ function race(){const d=DAYS[S.race.day],r=d&&d.races.find(x=>x.id===S.race.id);
   const why=!p?'<div class="notice">このレースの予想はありません。</div>':`<p class="meta">${p.stage==='late'?`展示の結果まで入れた最終予想です（締切の${Math.round(p.left)}分前に確定）。`:closed(r,d)?`展示の前に出した予想です（${hm(p.at)}）。`:'展示の前の予想です。締切が近づくと、最終予想に変わります。'}</p>`;
   const x=p&&p.pick.main,y=p&&p.pick.dream,won=v=>v==null?'<span class="stamp l">返金・対象外</span>':v?`<span class="stamp w gold">的中！${yen(v)}</span>`:'<span class="stamp l">ハズレ</span>';
   const box=!p?'':res?`<div class="card rc ${mark(r,d)}"><div class="top">${badge(mark(r,d))}<span class="bt">${BET[x[0]]}</span>${won(settle(r,x))}</div><div class="buy"><span class="big">${combo(...x)}</span></div><div class="dream"><b>一発勝負</b> 3連単 ${combo(...y)} ${won(settle(r,y))}</div></div>`
-   :hero(r,d,closed(r,d)?'締め切りました':{hot:'激アツ！コレを買え！',gem:'お宝！コレを狙え！',solid:'当てにいくならコレ！',maybe:'激アツになるかも！',wait:'まだ判定待ち',skip:'ここは見送り！'}[mark(r,d)])+`<div class="card"><b>🚀 一発勝負</b> 3連単<div class="buy"><span class="big">${combo(...y)}</span><div class="gain"><small>100円が</small><b class="gold">${back(y[3])}</b></div></div><div class="how">${chance(y[2])}当たる <span>／ ${HOW.trifecta}</span></div></div>`;
+   :hero(r,d,closed(r,d)?'締め切りました':{hot:'激アツ！コレを買え！',gem:'お宝！コレを狙え！',solid:'当てにいくならコレ！',maybe:'激アツになるかも！',wait:'まだ待て！',skip:'ここは見送り！'}[mark(r,d)])+`<div class="card"><b>🚀 一発勝負</b> 3連単<div class="buy"><span class="big">${combo(...y)}</span><div class="gain"><small>100円が</small><b class="gold">${back(y[3])}</b></div></div><div class="how">${chance(y[2])}当たる <span>／ ${HOW.trifecta}</span></div></div>`;
   const rows=(p?o.concat(p.absent.map(x=>x-1)):[0,1,2,3,4,5]).map(i=>{const b=r.b[i],off=p&&p.absent.includes(i+1);return `<tr class="${off?'off':''}"><td>${boat(i+1)}</td><td class="l"><span class="mk">${mk[i]||''}</span></td><td class="l w"><b>${esc(b.n)}</b> <span class="meta">${CLS[b.cls]||''}${b.f?` F${b.f}`:''}</span></td>${p?`<td style="width:30%">${off?'':`<span class="bar" style="width:${Math.round(p.win[i]*100)}%"></span>`}</td><td><b>${off?'欠場':pct(p.win[i],0)}</b></td>`:''}</tr>`}).join('');
   const data=r.b.map((b,i)=>`<tr><td>${boat(i+1)}</td><td>${num(b.w)}</td><td>${num(b.m,1)}</td><td>${num(b.st)}</td><td>${num(b.et)}</td><td>${b.es==null?'-':b.es<0?'F'+num(-b.es):num(b.es)}</td><td>${b.ec??'-'}</td></tr>`).join('');
   let out=head+box+(res?resultCard(r,res,mk,p):closed(r,d)?'<div class="notice">締め切りました。結果は決まりしだい出ます。</div>':'')+`<h2>1着になりそうな艇</h2>${why}<div class="card"><table><tr><th>艇</th><th></th><th class="l">選手</th>${p?'<th></th><th>1着の確率</th>':''}</tr>${rows}</table></div>`;
