@@ -15,6 +15,7 @@ import subprocess
 
 import numpy as np
 import pandas as pd
+import yaml
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -26,6 +27,7 @@ from .value import VALUE_BETS
 
 log = logging.getLogger(__name__)
 ITER, BRANCH, KEEP_DAYS = 310_000, "data", 7
+EV_PER_BET = 6
 TOP = {"trifecta": 12, "trio": 6, "exacta": 8, "quinella": 6, "wide": 6}
 _key: tuple[str, bytes, bytes] | None = None
 
@@ -60,13 +62,12 @@ def _prediction(p: dict) -> dict:
     out = {"stage": p["stage"], "at": p["predicted_at"], "left": _r(p["minutes_to_close"], 1), "model": p["model_id"],
            "win": [_r(v) for v in bet_probs(p120, "win")], "top2": [_r(v) for v in bet_probs(p120, "place")],
            "top3": [_r(p120[(PERM_HAS[:, i])].sum()) for i in range(6)], "absent": [int(x) for x in p["absent"].split(",") if x]}
-    out["bets"], best = {}, []
+    out["bets"], out["ev"] = {}, []
     for b in VALUE_BETS:
         names, pb, pay = BETS[b][0], bet_probs(p120, b), p["payouts"][b]
         out["bets"][b] = [[names[i], _r(pb[i], 5), _r(pay[i], 1)] for i in np.argsort(-pb)[:TOP[b]] if pb[i] > 0]
         ev = pb * pay
-        best += [[b, names[i], _r(pb[i], 5), _r(pay[i], 1), _r(ev[i], 3)] for i in np.flatnonzero(ev >= 1.0)]
-    out["ev"] = sorted(best, key=lambda x: -x[4])[:10]
+        out["ev"] += [[b, names[i], _r(pb[i], 5), _r(pay[i], 1), _r(ev[i], 3)] for i in np.argsort(-ev)[:EV_PER_BET] if ev[i] >= 1.0]
     return out
 
 
@@ -123,6 +124,17 @@ def past_days(con, today: str) -> dict[str, dict]:
     return out
 
 
+def watch_list(reports: dict) -> dict:
+    """確認中の買い方と、検証の各期間・実際の運用での成績。"""
+    conf = yaml.safe_load((config.ROOT / "config" / "watch.yaml").read_text(encoding="utf-8"))
+    for w in conf["watch"]:
+        w["past"] = {}
+        for name, rep in reports.items():
+            rows = ((rep or {}).get("stages", {}).get(w["stage"]) or {}).get("rows", [])
+            w["past"][name] = next(({k: r[k] for k in ("n_bets", "hits", "roi", "lo", "hi")} for r in rows if r["bet"] == w["bet"] and r["strategy"] == f"ev{w['ev']:.1f}"), None)
+    return conf
+
+
 def build_stats(con, today: str) -> dict:
     def report(name):
         p = config.REPORTS / f"{name}.json"
@@ -130,7 +142,8 @@ def build_stats(con, today: str) -> dict:
     fetch = [dict(r) for r in con.execute("""SELECT source, COUNT(*) n, SUM(ok) ok, MAX(CASE WHEN ok THEN fetched_at END) last_ok FROM fetch_log
              WHERE fetched_at >= ? GROUP BY source""", (shift(today, -7),))]
     hist = history.load(columns=["date", "race_id"])
-    return {"gen": now_jst(), "models": train.registry()[:12], "backtest": report("backtest"), "forward": report("forward"), "ledger": ledger.summary(con), "fetch": fetch,
+    return {"gen": now_jst(), "models": train.registry()[:12], "backtest": report("backtest"), "forward": report("forward"),
+            "watch": watch_list({n: report(n) for n in ("selection", "backtest", "forward")}), "ledger": ledger.summary(con), "fetch": fetch,
             "hist": {"first": str(hist["date"].min()), "last": str(hist["date"].max()), "races": int(len(hist) // 6)}}
 
 

@@ -59,6 +59,7 @@ th.l,td.l,th:first-child,td:first-child{text-align:left}
 td.w{white-space:normal}
 table.kv td{text-align:left;white-space:normal}table.kv td:first-child{color:var(--sub);width:9em}
 .scroll{overflow-x:auto}
+table.eq{table-layout:fixed}table.eq th,table.eq td{text-align:left;vertical-align:top}
 .off{opacity:.45}
 .back{border:0;background:none;color:var(--acc);padding:4px 0 10px;font-weight:600;min-height:40px}
 details summary{cursor:pointer;color:var(--sub);font-size:12.5px;padding:8px 0}
@@ -103,7 +104,7 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const pct=(v,d=1)=>v==null?'-':(v*100).toFixed(d)+'%',num=(v,d=2)=>v==null?'-':v.toFixed(d),odds=v=>v==null?'-':v>=100?Math.round(v).toLocaleString():v.toFixed(1),yen=v=>Math.round(v).toLocaleString()+'円';
 const hm=s=>s?s.slice(11,16):'-',md=d=>`${+d.slice(5,7)}/${+d.slice(8,10)}`;
 const boat=n=>`<span class="n n${n}">${n}</span>`,combo=(b,c)=>`<span class="cb">${c.split('-').map(boat).join(`<i>${['trifecta','exacta'].includes(b)?'→':'='}</i>`)}</span>`;
-const S={tab:'home',date:null,venue:0,race:null,bet:'trifecta',rep:'late'};
+const S={tab:'home',date:null,venue:0,race:null,bet:'trifecta',evb:'wide',rep:'late'};
 let KEY=null,INDEX=[],DAYS={},STATS=null,PW='',busy=false;
 
 // ---- 読み込みと復号 ----
@@ -162,8 +163,13 @@ const list=(rs,d,none)=>rs.length?`<div class="two">${rs.map(r=>card(r,d)).join(
 // ---- 画面 ----
 const roiOf=(bet,st)=>{const f=STATS.backtest&&STATS.backtest.stages.late;return f&&f.rows.find(r=>r.bet===bet&&r.strategy===st)};
 const sure=r=>r&&r.n_bets>=500&&r.lo>1;
-function moneyNote(){const rs=STATS.backtest?STATS.backtest.stages.late.rows:[];const ok=rs.filter(sure);
-  return !rs.length?'':ok.length?`<div class="notice">検証で回収率100%超と言えた買い方は ${ok.length}種類あります（「成績」）。将来の利益は保証されません。</div>`:'<div class="notice">検証では、回収率が100%を確実に超える買い方は見つかっていません。予想の参考としてお使いください。</div>'}
+const watched=(b,stage,ev)=>STATS.watch.watch.find(w=>w.bet===b&&w.stage===stage&&ev>=w.ev);
+const wname=w=>`${BET[w.bet]}・${w.stage==='late'?'直前':'朝'}・推定期待値${Math.round(w.ev*100)}%以上`;
+const moneyNote=()=>'<div class="notice">確実に利益が出ると言える買い方は、まだ見つかっていません。有望なものを実際の運用で確認中です（「成績」）。</div>';
+function watchCard(){const c=r=>r&&r.n_bets?`<b>${pct(r.roi)}</b><div class="meta">${pct(r.lo,0)}〜${pct(r.hi,0)}<br>${r.n_bets.toLocaleString()}点</div>`:'<span class="meta">まだなし</span>';
+  return `<h2>確認中の買い方</h2><p class="meta">${esc(STATS.watch.verdict)}次の2つは、2つの検証期間とも回収率が100%を上回りました。偶然の可能性が残るため、実際の運用で確かめています。</p>
+  <div class="two">${STATS.watch.watch.map(w=>`<div class="card"><h3>${wname(w)}</h3><table class="eq"><tr><th>検証 1〜6月</th><th>検証 7〜12月</th><th>実際の運用</th></tr><tr><td>${c(w.past.selection)}</td><td>${c(w.past.backtest)}</td><td>${c(w.past.forward)}</td></tr></table></div>`).join('')}</div>
+  <p class="meta">回収率の下は95%区間です。拡連複や2連単は売上が小さい場もあり、まとまった額を買うと自分の購入でオッズが下がります。</p>`}
 function checkCard(d,open){const t=check(d.races);if(!t.n)return '';
   return `<details class="card"${open?' open':''}><summary><b>${md(d.date)}の答え合わせ</b> 確定 ${t.n}レース・◎の1着 ${t.w}回</summary>
   <div class="grid"><div class="tile"><div class="v">${pct(t.w/t.n)}</div><div class="l">◎が1着（AIの見込み ${pct(t.exp/t.n)}）</div></div></div>
@@ -197,13 +203,16 @@ function resultCard(r,res,mk,p){const o=[0,1,2,3,4,5].sort((a,b)=>(res.place[a]?
   const at=(b,c)=>p&&p.bets[b]?p.bets[b].findIndex(x=>x[0]===c)+1:0;
   return `<h2>結果 ${TECH[res.tech]?`<span class="tag">${TECH[res.tech]}</span>`:''}</h2><div class="two"><div class="card"><table><tr><th>着</th><th class="l">艇</th><th class="l">選手</th><th>コース</th><th>ST</th></tr>${o.map(i=>`<tr><td>${res.place[i]==null?'-':res.place[i]<=6?res.place[i]:ABS[res.place[i]]||'-'}</td><td class="l">${boat(i+1)}</td><td class="l w"><span class="mk">${mk[i]||''}</span>${esc(r.b[i].n)}</td><td>${res.course[i]||'-'}</td><td>${res.st[i]==null?'-':num(res.st[i])}</td></tr>`).join('')}</table></div>
   <div class="card"><table><tr><th>払戻</th><th class="l">組番</th><th>金額</th><th>AIの順位</th></tr>${pays.map(b=>res.pay[b].map((x,k)=>`<tr><td>${k?'':BET[b]}</td><td class="l">${combo(b,x[0])}</td><td>${yen(x[1])}</td><td>${SOLD.includes(b)?(at(b,x[0])?at(b,x[0])+'番目':'圏外'):''}</td></tr>`).join('')).join('')}</table>${res.refunds?`<p class="meta">返還: ${esc(res.refunds)}号艇</p>`:''}</div></div>`}
-function value(){const d=DAYS[INDEX[0]],rs=d.races.filter(r=>r.p&&!closed(r,d)),all=rs.flatMap(r=>r.p.ev.map(e=>({r,b:e[0],c:e[1],p:e[2],pay:e[3],ev:e[4]}))).sort((a,b)=>b.ev-a.ev);
-  const bt=STATS.backtest&&STATS.backtest.stages.late,ev=bt?bt.rows.filter(r=>r.strategy.startsWith('ev')&&r.n_bets):[];
-  return `<h2>期待値が高いと推定した買い目</h2><p class="meta">的中確率 × 平均払戻の推定が100%以上のものです。オッズは見ていないため、買う前に実際のオッズが「基準オッズ」より高いか確認してください。</p>
-  ${all.length?all.slice(0,40).map(x=>`<button class="card" data-race="${esc(x.r.id)}" data-day="${d.date}"><div class="top"><span><b>${esc(label(x.r))}</b> <span class="meta">${x.r.c}締切</span></span><span class="tag">${x.r.p.stage==='late'?'直前':'朝'}</span></div><div class="row"><span class="tag">${BET[x.b]}</span>${combo(x.b,x.c)}<span class="meta">的中確率 ${pct(x.p)}</span><span class="meta">基準 ${odds(1/x.p)}倍</span><span class="meta">推定期待値 <b>${pct(x.ev,0)}</b></span></div></button>`).join(''):'<div class="empty">いま当てはまる買い目はありません。</div>'}
-  ${ev.length?`<h2>この選び方の過去の成績</h2>${roiTable(ev)}<p class="meta">推定期待値が高い買い目を機械的に買った場合の、検証期間での回収率です。</p>`:''}`}
+function value(){const d=DAYS[INDEX[0]],rs=d.races.filter(r=>r.p&&!closed(r,d)).sort((a,b)=>a.c.localeCompare(b.c));
+  const all=rs.flatMap(r=>r.p.ev.filter(e=>e[0]===S.evb).map(e=>({r,b:e[0],c:e[1],p:e[2],pay:e[3],ev:e[4]})));
+  const count=b=>rs.reduce((s,r)=>s+r.p.ev.filter(e=>e[0]===b).length,0),bt=STATS.backtest;
+  const past=bt?['late','base'].flatMap(s=>bt.stages[s].rows.filter(r=>r.bet===S.evb&&r.strategy.startsWith('ev')&&r.n_bets).map(r=>({...r,stage:s}))):[];
+  return `<h2>期待値が高いと推定した買い目</h2>${chips('evb',S.evb,['wide','exacta','quinella','trio','trifecta'].map(b=>[b,`${BET[b]} ${count(b)}`]))}
+  <p class="meta">的中確率 × 平均払戻の推定が100%以上の買い目を、締切の早い順に並べています。今のオッズは見ていません。実際のオッズが「基準」より高いことを確かめてください。</p>
+  ${past.length?`<details class="card"><summary>この選び方の${BET[S.evb]}の過去の回収率</summary><table><tr><th>買い方</th><th>回収率と95%区間</th><th>点数</th></tr>${past.map(r=>`<tr><td>${r.stage==='late'?'直前':'朝'}・${Math.round(+r.strategy.slice(2)*100)}%以上</td><td><b>${pct(r.roi)}</b> <span class="meta">${pct(r.lo,0)}〜${pct(r.hi,0)}</span></td><td>${r.n_bets.toLocaleString()}</td></tr>`).join('')}</table></details>`:''}
+  ${all.length?all.slice(0,60).map(x=>`<button class="card" data-race="${esc(x.r.id)}"><div class="top"><span><b>${esc(label(x.r))}</b> <span class="meta">${x.r.c}締切</span></span><span>${watched(x.b,x.r.p.stage,x.ev)?'<span class="tag line">確認中の買い方</span> ':''}<span class="tag">${x.r.p.stage==='late'?'直前':'朝'}</span></span></div><div class="row">${combo(x.b,x.c)}<span><span class="meta">基準</span> <b>${odds(1/x.p)}倍</b></span><span class="meta">的中確率 ${pct(x.p)}</span><span class="meta">推定期待値 ${pct(x.ev,0)}</span></div></button>`).join(''):'<div class="empty">いま当てはまる買い目はありません。</div>'}`}
 function roiTable(rows){const nm=s=>s==='lane1'?'常に1号艇':s.startsWith('top')?`上位${s.slice(3)}点`:`推定期待値 ${Math.round(+s.slice(2)*100)}%以上`;
-  return `<div class="card scroll"><table><tr><th>券種</th><th class="l">買い方</th><th>回収率</th><th>95%区間</th><th>点数</th><th>的中率</th></tr>${rows.map(r=>`<tr><td>${BET[r.bet]}</td><td class="l">${nm(r.strategy)}</td><td><b>${pct(r.roi)}</b>${sure(r)?' <span class="tag on">100%超</span>':''}</td><td>${r.lo==null?'-':`${pct(r.lo,0)}〜${pct(r.hi,0)}`}</td><td>${r.n_bets.toLocaleString()}</td><td>${r.n_bets?pct(r.hits/r.n_bets):'-'}</td></tr>`).join('')}</table></div>`}
+  return `<div class="card scroll"><table><tr><th>券種</th><th class="l">買い方</th><th>回収率</th><th>95%区間</th><th>点数</th><th>的中率</th></tr>${rows.map(r=>`<tr><td>${BET[r.bet]}</td><td class="l">${nm(r.strategy)}</td><td><b>${pct(r.roi)}</b>${sure(r)?' <span class="tag line">区間が100%超</span>':''}</td><td>${r.lo==null?'-':`${pct(r.lo,0)}〜${pct(r.hi,0)}`}</td><td>${r.n_bets.toLocaleString()}</td><td>${r.n_bets?pct(r.hits/r.n_bets):'-'}</td></tr>`).join('')}</table></div>`}
 function report(rep,title,sub){const has=Object.keys(rep.stages);if(!has.length)return '';const k=has.includes(S.rep)?S.rep:has[0],b=rep.stages[k],s=b.summary,tops=b.rows.filter(r=>!r.strategy.startsWith('ev')),one=tops.filter(r=>r.strategy==='top1');
   const months=b.monthly.filter(m=>m.n>=50);
   return `<h2>${title}</h2><p class="meta">${sub(b)}</p>${chips('rep',k,has.map(x=>[x,x==='late'?'直前の予測':'朝の予測']))}
@@ -212,10 +221,10 @@ function report(rep,title,sub){const has=Object.keys(rep.stages);if(!has.length)
   ${months.length>1?`<section class="card"><h3>1着の的中率（月別）</h3>${lines([{name:'◎',pts:months.map(m=>[m.key,m.top1])},{name:'常に1号艇',pts:months.map(m=>[m.key,m.lane1])}])}</section>`:''}
   <section class="card"><h3>予測した勝率と実際の勝率</h3>${calib(b.calibration)}</section>
   <section class="card"><h3>本命の堅さ別</h3><table><tr><th>区分</th><th>レース</th><th>AIの見込み</th><th>実際の1着</th><th>3連単5点</th></tr>${b.confidence.map(c=>`<tr><td>${c.name}</td><td>${c.n.toLocaleString()}</td><td>${pct(c.p)}</td><td><b>${pct(c.hit)}</b></td><td>${pct(c.tri_top5)}</td></tr>`).join('')}</table></section></div>
-  <details><summary>すべての買い方の回収率</summary>${roiTable(b.rows)}</details>
+  <details><summary>すべての買い方の回収率</summary>${roiTable(b.rows)}<p class="meta">数十通りを並べているので、偶然だけでも1〜2個は「区間が100%超」になります。</p></details>
   <details><summary>場ごとの成績</summary><div class="card scroll"><table><tr><th>場</th><th>レース</th><th>◎が1着</th><th>1号艇の1着</th><th>3連単1点の回収率</th></tr>${b.by_venue.map(v=>`<tr><td>${VENUES[+v.key]}</td><td>${v.n.toLocaleString()}</td><td>${pct(v.top1)}</td><td>${pct(v.lane1)}</td><td>${pct(v.tri_roi,0)}</td></tr>`).join('')}</table></div><p class="meta">場ごとの回収率は点数が少なく、偶然の差が大きく出ます。</p></details>`}
 function results(){const f=STATS.forward,b=STATS.backtest;
-  return moneyNote()+(f?report(f,'実際の運用の成績',x=>`締切前に記録した予測だけを使った成績です（${md(x.period[0])}〜${md(x.period[1])}）。${x.summary.n_races<3000?'レース数が少ないうちは、偶然の影響が大きく出ます。':''}`):'<h2>実際の運用の成績</h2><div class="empty">運用を始めたばかりで、まだ結果がありません。</div>')
+  return watchCard()+(f?report(f,'実際の運用の成績',x=>`締切前に記録した予測だけを使った成績です（${md(x.period[0])}〜${md(x.period[1])}）。${x.summary.n_races<3000?'レース数が少ないうちは、偶然の影響が大きく出ます。':''}`):'<h2>実際の運用の成績</h2><div class="empty">運用を始めたばかりで、まだ結果がありません。</div>')
   +(b?report(b,'過去データでの検証',x=>`${b.train_end}までのデータだけで学習し、その後の${x.period[0]}〜${x.period[1]}を予測した成績です。1点100円、実際の払戻で計算しています。`):'')}
 function status(){const m=STATS.models.find(x=>x.status==='active'),h=STATS.hist,l=STATS.ledger,d=DAYS[INDEX[0]];const src={openapi:'Boatrace Open API',github_api:'同（GitHub API経由）',official_files:'公式の番組表・競走成績ファイル'};
   return `<h2>データ</h2><div class="card"><table class="kv"><tr><td>当日データ</td><td>${md(d.date)} ${hm(d.gen)} に作成</td></tr><tr><td>過去の成績</td><td>${h.first}〜${h.last}（${h.races.toLocaleString()}レース）</td></tr><tr><td>予測台帳</td><td>${l.races.toLocaleString()}レース・${l.n.toLocaleString()}件${l.first?`（${l.first.slice(0,10)}から）`:''}</td></tr></table></div>
@@ -249,7 +258,8 @@ const TABS={home:['今日',home],races:['レース',races],value:['期待値',va
 $('#tabs').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}">${v[0]}</button>`).join('');
 function render(){const d=DAYS[INDEX[0]];if(!d||!STATS)return;$('#gen').textContent=`${md(d.date)} ${hm(d.gen)} 更新`;
   document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
-  const at=[...document.querySelectorAll('.filters')].map(f=>f.scrollLeft);$('#main').innerHTML=S.race?race():TABS[S.tab][1]();bind();document.querySelectorAll('.filters').forEach((f,i)=>f.scrollLeft=at[i]||0)}
+  const at=[...document.querySelectorAll('.filters')].map(f=>f.scrollLeft);let body;try{body=S.race?race():TABS[S.tab][1]()}catch(e){console.error(e);body='<div class="empty">表示できませんでした。ページを再読み込みしてください。</div>'}
+  $('#main').innerHTML=body;bind();document.querySelectorAll('.filters').forEach((f,i)=>f.scrollLeft=at[i]||0)}
 async function route(){const h=decodeURIComponent(location.hash.slice(1)).split('/');
   if(h[0]==='race'&&h[1]){const day=`${h[1].slice(0,4)}-${h[1].slice(4,6)}-${h[1].slice(6,8)}`;S.race={id:h[1],day};if(!DAYS[day]&&INDEX.includes(day)){try{await loadDay(day)}catch(e){}}}
   else{S.race=null;if(TABS[h[0]])S.tab=h[0]}

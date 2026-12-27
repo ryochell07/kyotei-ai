@@ -1,0 +1,5 @@
+# 実際の運用で確かめている買い方。結果を見てから条件を変えない (変えるときは id と since を新しくする)
+verdict: "事前に決めた4つの買い方は、最終検証でどれも「回収率100%超」の基準に届きませんでした。"
+watch:
+  - {id: wide-late-110, bet: wide, stage: late, ev: 1.1, since: "2026-12-27"}
+  - {id: exacta-late-110, bet: exacta, stage: late, ev: 1.1, since: "2026-12-27"}
