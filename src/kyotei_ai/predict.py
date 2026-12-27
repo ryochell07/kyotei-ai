@@ -19,6 +19,7 @@ import pandas as pd
 from . import config, features, history, http, ledger, train
 from .db import now, now_jst, parse_closed, shift
 from .features import DayContext, six
+from .gbm import MIN_SHOWN
 from .providers import official_files, openapi
 from .value import VALUE_BETS
 
@@ -27,7 +28,6 @@ log = logging.getLogger(__name__)
 warnings.filterwarnings("ignore", message="The behavior of DataFrame concatenation with empty", category=FutureWarning)
 AFTER = ["course", "st", "place", "technique", *[c for c in openapi.RS_COLS if c.startswith("rs_")]]     # 発走後に分かる列
 SHOWN = [*openapi.EX_COLS, *openapi.PV_COLS]                                                             # 直前情報
-MIN_SHOWN = 3            # 展示タイムが何艇分出ていれば、直前情報が公開されたとみなすか
 
 
 class LiveSource:

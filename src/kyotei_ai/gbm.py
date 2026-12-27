@@ -29,6 +29,7 @@ POSITIONS = (0, 1, 2)
 # 先着した艇について、2着・3着のモデルに渡す情報。各艇との差も加える
 LEADER = ["rt_s", "rt_racer", "rc_st", "rc_makuri", "rc_sashi", "nat_win", "ex_st", "ex_time_d", "rx_win"]
 ROUNDS = 4000
+MIN_SHOWN = 5             # 展示タイムが何艇分そろえば、直前情報が出たとみなすか (欠場が1艇あるレースも使う)
 BATCH = 4000
 
 
@@ -188,7 +189,7 @@ def usable(keys: pd.DataFrame, feats: pd.DataFrame, stage: str) -> np.ndarray:
     """学習と評価に使えるレース。3着まで確定し、late では展示タイムがそろっているもの。"""
     ok = Labels.of(keys).y >= 0
     if stage == "late":
-        ok = ok & (np.isfinite(six(feats["ex_time"].to_numpy())).sum(axis=1) >= 5)
+        ok = ok & (np.isfinite(six(feats["ex_time"].to_numpy())).sum(axis=1) >= MIN_SHOWN)
     return ok
 
 
