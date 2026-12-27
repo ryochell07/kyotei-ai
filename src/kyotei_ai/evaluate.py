@@ -6,7 +6,8 @@ import pandas as pd
 
 from .gbm import Labels, race_dates
 from .probs import BET_LABEL, BETS, bet_probs
-from .value import MEMBERS
+from .picks import RANKS, choose
+from .value import MEMBERS, VALUE_BETS
 
 EV_STEPS = (1.0, 1.1, 1.2, 1.3, 1.5)
 SINGLE = {b: np.array([[int(c) - 1 for c in n.split("-")] for n in BETS[b][0]]) for b in ("win", "place")}
@@ -62,7 +63,26 @@ def accuracy(p120: np.ndarray, lab: Labels) -> dict:
             "tri_top5": float((top5 == lab.y[:, None]).any(axis=1)[ok].mean())}
 
 
-def report(p120: np.ndarray, keys: pd.DataFrame, pays: pd.DataFrame, expected: dict[str, np.ndarray] | None = None) -> dict:
+def pick_rows(p120: np.ndarray, expected: dict[str, np.ndarray], stage: str, pay: dict, dates: np.ndarray) -> list[dict]:
+    """画面のおすすめ (1レース1点) を、そのとおりに買い続けたときの成績。kind は main=おすすめ、dream=3連単の1点。"""
+    c, rows, out = choose(p120, expected, stage), np.arange(len(p120)), []
+    got, stake = np.zeros(len(rows)), np.zeros(len(rows))
+    for i, bet in enumerate(VALUE_BETS):
+        amount, valid = pay[bet]
+        s = rows[c.bet == i]
+        v = valid[s, c.combo[s]]
+        stake[s], got[s] = v, np.where(v, amount[s, c.combo[s]], 0.0)
+    amount, valid = pay["trifecta"]
+    top = p120.argmax(axis=1)
+    dv = valid[rows, top]
+    for kind, st, g, p in (("main", stake, got, c.p), ("dream", dv.astype(float), np.where(dv, amount[rows, top], 0.0), p120[rows, top])):
+        for r, name in [*enumerate(RANKS), (None, "all")]:
+            m = (st > 0) & ((c.rank == r) if r is not None else True)
+            out.append({"kind": kind, "rank": name, "p": float(p[m].mean()) if m.any() else None, **roi_row(st * m, g * m, int((g[m] > 0).sum()), dates)})
+    return out
+
+
+def report(p120: np.ndarray, keys: pd.DataFrame, pays: pd.DataFrame, expected: dict[str, np.ndarray] | None = None, stage: str = "late") -> dict:
     """1つの期間の全成績。expected は賭式 → 当たったときの平均払戻の推定。"""
     lab, dates = Labels.of(keys), race_dates(keys)
     venue = keys["venue"].to_numpy()[::6]
@@ -93,6 +113,8 @@ def report(p120: np.ndarray, keys: pd.DataFrame, pays: pd.DataFrame, expected: d
                 got = np.where(sel, amount, 0.0)
                 out["rows"].append({"strategy": f"ev{step:.1f}", "bet": bet, "avg_ev": float(ev[sel].mean()) if sel.any() else None,
                                     **roi_row(sel.sum(1).astype(float), got.sum(1), (got > 0).sum(), dates)})
+    if expected:
+        out["picks"] = pick_rows(p120, expected, stage, pay, dates)
     # 確率の校正 (1着)
     win = bet_probs(p120, "win")
     y1 = np.eye(6)[np.maximum(lab.order[:, 0], 0)]

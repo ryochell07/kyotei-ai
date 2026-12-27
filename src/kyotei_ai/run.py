@@ -41,7 +41,7 @@ def forward(con) -> dict | None:
         e = {b: np.stack([x[b] for x in s["payouts"]]) for b in VALUE_BETS}
         if evaluate.Labels.of(k).y.max() < 0:
             continue
-        r = evaluate.report(p, k, pays, e)
+        r = evaluate.report(p, k, pays, e, stage)
         r["coverage"] = float(np.mean([i in late_ids for i in ids])) if stage == "base" else None
         out["stages"][stage] = r
     train.write_report("forward", out)
@@ -130,12 +130,16 @@ def auto(con, max_minutes: float = 325) -> dict:
     """毎日の処理が済んでいなければ行い、開催中なら終わりまで見張る。"""
     t0, day, out = time.monotonic(), today_jst(), {}
     mark = config.REPORTS / "daily.json"
-    if not mark.exists() or json.loads(mark.read_text())["day"] != day:
+    done, view = json.loads(mark.read_text()) if mark.exists() else {}, site.view_mark()
+    remake = done.get("day") == day and done.get("view") != view           # 合言葉か画面の形が変わった。全部作り直す
+    if done.get("day") != day or remake:
         out["daily"] = daily(con)
-        train.write_report("daily", {"day": day, "at": now_jst()})
+        train.write_report("daily", {"day": day, "at": now_jst(), "view": view})
         state.push(["live", "hist"])
     st = predict.DayState.load()
     first, last = parse_closed(str(st.card["closed_at"].min())), predict.last_close(st.card)
     if first - timedelta(minutes=60) <= now() <= last + timedelta(minutes=40):
         out["raceday"] = raceday(con, max_minutes - (time.monotonic() - t0) / 60)
+    elif remake:
+        out["raceday"] = raceday(con, 0)                                   # 終わった日の結果を、作り直した画面に戻す
     return out

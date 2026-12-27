@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "backtest":
         from . import features, history, train
         k, x = features.build(history.load(end=a.end))
-        r = train.backtest(k, x, history.load_payouts(end=a.end), a.cut, a.end, a.seeds)
+        r = train.backtest(k, x, history.load_payouts(end=a.end), a.cut, a.end, a.seeds, keep=config.DATA / "cache" / a.name)
         train.write_report(a.name, r)
         show({s: v["summary"] for s, v in r["stages"].items()})
     elif a.cmd == "rollback":

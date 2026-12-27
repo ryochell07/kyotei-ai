@@ -20,13 +20,15 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from . import config, history, ledger, train
+from . import config, history, ledger, picks, train
 from .db import now_jst, shift
 from .probs import BETS, bet_probs
 from .value import VALUE_BETS
 
 log = logging.getLogger(__name__)
-ITER, BRANCH, KEEP_DAYS = 310_000, "data", 7
+ITER, BRANCH, KEEP_DAYS, MIN_PASSPHRASE = 600_000, "data", 7, 8
+PAST = config.ROOT / "config" / "picks_past.json"      # おすすめを過去のデータで測った成績 (固定)
+VIEW = 2                    # 画面データの形を変えたら増やす。次の自動運転で全ファイルを作り直す
 EV_PER_BET = 6
 TOP = {"trifecta": 12, "trio": 6, "exacta": 8, "quinella": 6, "wide": 6}
 _key: tuple[str, bytes, bytes] | None = None
@@ -36,13 +38,20 @@ def site_key() -> tuple[bytes, bytes]:
     """(salt, 鍵)。salt は合言葉と無関係な秘密から作り、全ファイルで共通にする (画面での鍵の計算が1回で済む)。"""
     global _key
     pw = os.environ.get("KYOTEI_SITE_PASSPHRASE", "")
-    if len(pw) < 16:
-        raise RuntimeError("KYOTEI_SITE_PASSPHRASE が設定されていないか、短すぎます (16文字以上)")
+    if len(pw) < MIN_PASSPHRASE:
+        raise RuntimeError(f"KYOTEI_SITE_PASSPHRASE が設定されていないか、短すぎます ({MIN_PASSPHRASE}文字以上)")
     if _key is None or _key[0] != pw:
         from .state import key as state_key
         salt = hmac.new(state_key(), b"site-salt", hashlib.sha256).digest()[:16]
         _key = (pw, salt, PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITER).derive(pw.encode()))
     return _key[1], _key[2]
+
+
+def view_mark() -> str:
+    """公開中の画面データが、今の合言葉・形・過去の成績で作られたものかを見分ける印。"""
+    from .state import key as state_key
+    past = PAST.read_text(encoding="utf-8") if PAST.exists() else ""
+    return hmac.new(state_key(), f"view:{VIEW}:{ITER}:{os.environ.get('KYOTEI_SITE_PASSPHRASE', '')}:{past}".encode(), hashlib.sha256).hexdigest()[:16]
 
 
 def encrypt(payload: dict) -> bytes:
@@ -62,6 +71,7 @@ def _prediction(p: dict) -> dict:
     out = {"stage": p["stage"], "at": p["predicted_at"], "left": _r(p["minutes_to_close"], 1), "model": p["model_id"],
            "win": [_r(v) for v in bet_probs(p120, "win")], "top2": [_r(v) for v in bet_probs(p120, "place")],
            "top3": [_r(p120[(PERM_HAS[:, i])].sum()) for i in range(6)], "absent": [int(x) for x in p["absent"].split(",") if x]}
+    out["pick"] = picks.for_page(p120, p["payouts"], p["stage"])
     out["bets"], out["ev"] = {}, []
     for b in VALUE_BETS:
         names, pb, pay = BETS[b][0], bet_probs(p120, b), p["payouts"][b]
@@ -142,8 +152,10 @@ def build_stats(con, today: str) -> dict:
     fetch = [dict(r) for r in con.execute("""SELECT source, COUNT(*) n, SUM(ok) ok, MAX(CASE WHEN ok THEN fetched_at END) last_ok FROM fetch_log
              WHERE fetched_at >= ? GROUP BY source""", (shift(today, -7),))]
     hist = history.load(columns=["date", "race_id"])
-    return {"gen": now_jst(), "models": train.registry()[:12], "backtest": report("backtest"), "forward": report("forward"),
-            "watch": watch_list({n: report(n) for n in ("selection", "backtest", "forward")}), "ledger": ledger.summary(con), "fetch": fetch,
+    reps = {n: report(n) for n in ("selection", "backtest", "forward")}
+    return {"gen": now_jst(), "models": train.registry()[:12], "backtest": reps["backtest"], "forward": reps["forward"], "watch": watch_list(reps),
+            "picks": {**(json.loads(PAST.read_text(encoding="utf-8")) if PAST.exists() else {}),
+                      "forward": {s: v.get("picks") for s, v in ((reps["forward"] or {}).get("stages") or {}).items()}}, "ledger": ledger.summary(con), "fetch": fetch,
             "hist": {"first": str(hist["date"].min()), "last": str(hist["date"].max()), "races": int(len(hist) // 6)}}
 
 

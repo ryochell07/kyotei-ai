@@ -11,7 +11,7 @@ from conftest import make_history
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from test_providers import day_json
 
-from kyotei_ai import db, features, gbm, history, http, ledger, predict, run, site, state, train
+from kyotei_ai import db, features, gbm, history, http, ledger, picks, predict, run, site, state, train
 from kyotei_ai.gbm import Labels, Model, take, train_stage, usable
 from kyotei_ai.probs import BETS
 from kyotei_ai.value import ValueModel
@@ -109,6 +109,7 @@ def test_one_day(ready):
     assert s["errors"] == 0 and s["late"] == n
     d = opened(files[f"days/{DAY}.json"])
     assert all(r["p"]["stage"] == "late" and r["res"]["pay"]["trifecta"] for r in d["races"])
+    assert all(r["p"]["pick"]["rank"] in picks.RANKS and r["p"]["pick"]["main"][1] and r["p"]["pick"]["dream"][0] == "trifecta" for r in d["races"])
     rows = con.execute("SELECT * FROM prediction").fetchall()
     assert len(rows) == 2 * n and all(r["minutes_to_close"] > 0 and r["predicted_at"] < r["closed_at"].replace(" ", "T") + "+09:00" for r in rows)
 
@@ -124,6 +125,10 @@ def test_one_day(ready):
     history.store(f, pays, set(f["date"]))
     r = run.forward(con)
     assert r["stages"]["late"]["summary"]["n_races"] == n == r["stages"]["base"]["summary"]["n_races"]
+    # 画面に出したおすすめと、成績に数えるおすすめが一致する
+    shown = pd.Series([x["p"]["pick"]["rank"] for x in d["races"]]).value_counts()
+    counted = {x["rank"]: x["n_bets"] for x in r["stages"]["late"]["picks"] if x["kind"] == "main"}
+    assert all(counted[k] == shown.get(k, 0) for k in picks.RANKS)
 
 
 def test_daily_is_idempotent(ready):
@@ -132,6 +137,20 @@ def test_daily_is_idempotent(ready):
     a = con.execute("SELECT COUNT(*) FROM prediction").fetchone()[0]
     run.daily(con)
     assert con.execute("SELECT COUNT(*) FROM prediction").fetchone()[0] == a
+
+
+def test_new_passphrase_remakes_every_file(ready, monkeypatch):
+    """合言葉を変えたら、その日の処理が済んでいても、結果を含む全ファイルが新しい合言葉で作り直される。"""
+    con, clock, files, f, _ = ready
+    run.daily(con)
+    train.write_report("daily", {"day": DAY, "at": "x", "view": site.view_mark()})
+    clock.at = datetime.fromisoformat(f"{DAY}T23:30:00").replace(tzinfo=db.JST)
+    assert run.auto(con) == {}
+    monkeypatch.setenv("KYOTEI_SITE_PASSPHRASE", "newword-10")
+    assert set(run.auto(con)) == {"daily", "raceday"}
+    d = opened(files[f"days/{DAY}.json"])
+    assert all("res" in r for r in d["races"]) and opened(files["stats.json"])
+    assert run.auto(con) == {}
 
 
 def test_replaced_racer_is_not_predicted_with_old_features(ready):

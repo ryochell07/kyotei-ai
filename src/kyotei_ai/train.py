@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 import numpy as np
 
@@ -89,7 +90,7 @@ def write_report(name: str, data: dict) -> None:
     (config.REPORTS / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def backtest(keys, feats, pays, cut: str, end: str, seeds: int = 2, params=None) -> dict:
+def backtest(keys, feats, pays, cut: str, end: str, seeds: int = 2, params=None, keep: Path | None = None) -> dict:
     """cut までで学習し、cut より後を1回だけ評価する。"""
     model, values = fit(keys, feats, pays, cut, seeds, params=params)
     d = race_dates(keys)
@@ -98,7 +99,11 @@ def backtest(keys, feats, pays, cut: str, end: str, seeds: int = 2, params=None)
     for stage in STAGES:
         kk, xx = take(k, x, ready(x, stage))
         p = predict_all(model.stage(stage), kk, xx, stage)
-        out["stages"][stage] = evaluate.report(p, kk, pays, {b: values[stage].expected_payout(p, xx, b) for b in value.VALUE_BETS})
+        e = {b: values[stage].expected_payout(p, xx, b) for b in value.VALUE_BETS}
+        if keep:                                    # 学習し直さずに集計だけをやり直せるよう、予測を手元に残す
+            keep.mkdir(parents=True, exist_ok=True)
+            np.savez(keep / f"{stage}.npz", race_id=kk["race_id"].astype(str).to_numpy()[::6], p120=p, **{f"pay_{b}": v.astype(np.float32) for b, v in e.items()})
+        out["stages"][stage] = evaluate.report(p, kk, pays, e, stage)
     return out
 
 
